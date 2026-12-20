@@ -10,6 +10,7 @@ This project isn't made, endorsed or supported by Proxmox. Please don't report p
 services:
   pdm:
     image: ghcr.io/techgardencode/pdm-arm64:1.2.1
+    hostname: pdm # names its certificate: keep it short, the limit is 64 characters with the domain
     restart: unless-stopped
     ports: ["8443:8443"]
     tmpfs: [/run]
