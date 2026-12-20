@@ -18,19 +18,12 @@ RUN useradd -m build && install -d -o build /work && \
 ENV DEB_BUILD_OPTIONS="parallel=4 noautodbgsym"
 WORKDIR /work
 COPY patches /patches
-COPY build-deb.sh /usr/local/bin/
-
-FROM build AS backend
-ARG PDM_COMMIT
-RUN build-deb.sh "$PDM_COMMIT" . deb-api
-
-FROM build AS ui
-ARG UI_COMMIT
-RUN build-deb.sh "$UI_COMMIT" ui deb
+COPY build-debs.sh /usr/local/bin/
+ARG PDM_COMMIT UI_COMMIT
+RUN build-debs.sh "$PDM_COMMIT" "$UI_COMMIT"
 
 FROM base
-COPY --from=backend /out/ /tmp/debs/
-COPY --from=ui /out/ /tmp/debs/
+COPY --from=build /out/ /tmp/debs/
 RUN set -eu; export DEBIAN_FRONTEND=noninteractive; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl /tmp/debs/*.deb; \

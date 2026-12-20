@@ -6,8 +6,8 @@ result=$1 days=${REMIND_DAYS:-3} title="The image is no longer keeping up with P
 run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 export GH_REPO=$GITHUB_REPOSITORY
 
-issue=$(gh issue list --state open --author "app/github-actions" --json number,title,createdAt,comments \
-  --jq "map(select(.title == \"$title\"))[0] // empty | \"\(.number) \([.createdAt, .comments[].createdAt] | max | fromdateiso8601)\"")
+issue=$(gh issue list --state open --limit 200 --json number,title,author,createdAt,comments \
+  --jq "map(select(.title == \"$title\" and .author.login == \"app/github-actions\"))[0] // empty | \"\(.number) \([.createdAt, .comments[].createdAt] | max | fromdateiso8601)\"")
 read -r number last <<<"$issue" || true
 
 if [[ $result == success ]]; then
