@@ -1,0 +1,87 @@
+name: Build
+
+on:
+  schedule:
+    - cron: "17 6 * * *" # is there a new PDM release?
+    - cron: "43 7 2 * *" # monthly rebuild, for Debian's security fixes
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["*.md"]
+  pull_request:
+
+concurrency:
+  group: build-${{ github.ref }}
+
+permissions: {}
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    permissions:
+      contents: write # record the version that was published
+      packages: write
+      actions: write
+    env:
+      IMAGE: ghcr.io/techgardencode/pdm-arm64
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # GitHub switches off schedules after 60 days without activity. This resets that clock.
+      - name: Keep the schedule alive
+        if: github.event_name == 'schedule'
+        run: gh workflow enable build.yml
+
+      - name: Look for a new release
+        id: check
+        run: |
+          ./check-upstream.sh
+          cat upstream.env >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" != schedule || "${{ github.event.schedule }}" == "43 7 2 * *" ]] || ! git diff --quiet upstream.env; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build from source and run Proxmox's tests
+        if: steps.check.outputs.build
+        run: >-
+          docker build --pull --progress plain -t "$IMAGE:${{ steps.check.outputs.PDM_VERSION }}"
+          --build-arg PDM_COMMIT=${{ steps.check.outputs.PDM_COMMIT }}
+          --build-arg UI_COMMIT=${{ steps.check.outputs.UI_COMMIT }}
+          --label org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          --label org.opencontainers.image.revision=${{ github.sha }}
+          --label org.opencontainers.image.version=${{ steps.check.outputs.PDM_VERSION }}
+          --label org.opencontainers.image.licenses=AGPL-3.0-or-later
+          --label "org.opencontainers.image.description=Unofficial arm64 build of Proxmox Datacenter Manager" .
+
+      - name: Start the image and log in
+        if: steps.check.outputs.build
+        run: ./test.sh "$IMAGE:${{ steps.check.outputs.PDM_VERSION }}"
+
+      - name: Publish
+        if: steps.check.outputs.build && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:${{ steps.check.outputs.PDM_VERSION }}"
+          docker tag "$IMAGE:${{ steps.check.outputs.PDM_VERSION }}" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          if ! git diff --quiet upstream.env; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "chore: PDM ${{ steps.check.outputs.PDM_VERSION }}" upstream.env
+            git push
+          fi
+
+  remind:
+    needs: image
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: ./remind.sh "${{ needs.image.result }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
