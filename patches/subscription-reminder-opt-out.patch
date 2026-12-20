@@ -1,0 +1,102 @@
+ui: let the login's "No valid subscriptions" reminder be turned off in this browser
+
+Our own change, not sent upstream. The reminder shows after every login when fewer than 80% of
+the hosts have a Basic or higher subscription; a checkbox now keeps it from coming back in this
+browser (local storage, PdmSubscriptionAlertMuted). The dashboard's subscription status and the
+same reminder on the updates panel are unchanged.
+---
+
+diff --git a/ui/src/main.rs b/ui/src/main.rs
+index 656d29e..b423b30 100644
+--- a/ui/src/main.rs
++++ b/ui/src/main.rs
+@@ -9,7 +9,8 @@ use yew::prelude::*;
+ use pwt::prelude::*;
+ use pwt::props::RenderFn;
+ use pwt::state::{Loader, PersistentState, SharedStateObserver};
+-use pwt::widget::{Column, DesktopApp, Dialog, Mask};
++use pwt::widget::form::Checkbox;
++use pwt::widget::{AlertDialog, Column, Container, DesktopApp, Dialog, Mask};
+ use pwt::{AsyncAbortGuard, AsyncPool};
+ 
+ use pbs_api_types::TaskListItem;
+@@ -25,7 +26,7 @@ use pdm_api_types::views::ViewConfig;
+ use pdm_ui::folders::{CatalogCache, CatalogData, CatalogProvider, CatalogStatus, FolderCatalog};
+ use pdm_ui::{
+     MainMenu, PermissionNotice, PermissionProvider, RemoteList, SearchProvider, TopNavBar,
+-    ViewListContext, check_pdm_subscription, pdm_subscription_alert,
++    ViewListContext, check_pdm_subscription, pdm_subscription_title_and_message,
+ };
+ 
+ type MsgRemoteList = Result<Vec<ListedRemote>, proxmox_client::Error>;
+@@ -39,6 +40,7 @@ const CATALOG_POLL_INTERVAL_MS: u32 = 5_000;
+ enum Msg {
+     ConfirmSubscription,
+     ShowSubscriptionAlert,
++    MuteSubscriptionAlert(bool),
+     Login(Authentication),
+     // SaveFingerprint(String), FIXME
+     Logout,
+@@ -54,6 +56,8 @@ struct DatacenterManagerApp {
+     login_info: Option<Authentication>,
+     session_generation: u64,
+     subscription_confirmed: bool,
++    // "Don't remind me again", kept in this browser.
++    subscription_alert_muted: PersistentState<bool>,
+     show_subscription_alert: Option<bool>,
+     running_tasks: Loader<Vec<TaskListItem>>,
+     running_tasks_timeout: Option<Timeout>,
+@@ -90,7 +94,7 @@ impl DatacenterManagerApp {
+             }
+             self.running_tasks.load();
+             if fresh_login {
+-                if self.subscription_confirmed {
++                if self.subscription_confirmed || *self.subscription_alert_muted {
+                     ctx.link().send_message(Msg::ConfirmSubscription);
+                 } else {
+                     self.async_pool.send_future(ctx.link().clone(), async move {
+@@ -225,6 +229,9 @@ impl Component for DatacenterManagerApp {
+             login_info,
+             session_generation: 0,
+             subscription_confirmed: false,
++            subscription_alert_muted: PersistentState::new(pwt::props::StorageLocation::local(
++                "PdmSubscriptionAlertMuted",
++            )),
+             show_subscription_alert: None,
+             running_tasks,
+             running_tasks_timeout: None,
+@@ -253,6 +260,10 @@ impl Component for DatacenterManagerApp {
+                 self.show_subscription_alert = Some(false);
+                 true
+             }
++            Msg::MuteSubscriptionAlert(muted) => {
++                self.subscription_alert_muted.update(muted);
++                false
++            }
+             Msg::ShowSubscriptionAlert => {
+                 self.subscription_confirmed = false;
+                 self.show_subscription_alert = Some(true);
+@@ -351,9 +362,20 @@ impl Component for DatacenterManagerApp {
+         let loading = self.login_info.is_some()
+             && (self.show_subscription_alert.is_none() || self.catalog.is_loading());
+         let subscription_alert = self.show_subscription_alert.and_then(|show| {
+-            (self.login_info.is_some() && show).then_some(pdm_subscription_alert(
+-                ctx.link().callback(|_| Msg::ConfirmSubscription),
+-            ))
++            (self.login_info.is_some() && show).then(|| {
++                let (title, msg) = pdm_subscription_title_and_message();
++                AlertDialog::new(
++                    Column::new()
++                        .with_child(Container::from_tag("p").with_child(msg))
++                        .with_child(
++                            Checkbox::new()
++                                .box_label(tr!("Don't remind me again in this browser"))
++                                .on_change(ctx.link().callback(Msg::MuteSubscriptionAlert)),
++                        ),
++                )
++                .title(title)
++                .on_close(ctx.link().callback(|_| Msg::ConfirmSubscription))
++            })
+         });
+ 
+         let username = self.login_info.as_ref().map(|info| info.userid.to_owned());

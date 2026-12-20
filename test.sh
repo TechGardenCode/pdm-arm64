@@ -9,7 +9,9 @@ trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; docker logs --tail 40 "$name" >&2; exit 1; }
 
 openssl rand -hex 16 > "$dir/pw"; chmod 644 "$dir/pw"
-docker run -d --name "$name" --tmpfs /run -p "127.0.0.1:$port:8443" \
+# A short host name, as in the README: PDM names its certificate after it, and a runner's long
+# domain can pass the 64-character limit.
+docker run -d --name "$name" --hostname pdm-test --tmpfs /run -p "127.0.0.1:$port:8443" \
   -v "$name-etc:/etc/proxmox-datacenter-manager" -v "$name-lib:/var/lib/proxmox-datacenter-manager" \
   -v "$dir/pw:/run/secrets/pw:ro" -e PDM_ROOT_PASSWORD_FILE=/run/secrets/pw "$image" >/dev/null
 url=https://localhost:$port

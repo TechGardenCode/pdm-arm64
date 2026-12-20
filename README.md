@@ -10,6 +10,7 @@ This project isn't made, endorsed or supported by Proxmox. Please don't report p
 services:
   pdm:
     image: ghcr.io/techgardencode/pdm-arm64:1.2.1
+    hostname: pdm # names its certificate: keep it short, the limit is 64 characters with the domain
     restart: unless-stopped
     ports: ["8443:8443"]
     tmpfs: [/run]
@@ -34,7 +35,12 @@ Systems with 16K memory pages, such as the default Raspberry Pi 5 kernel, haven'
 
 ## What's in it
 
-PDM is built from [Proxmox's source](https://git.proxmox.com/?p=proxmox-datacenter-manager.git), at the commits in [`upstream.env`](upstream.env), with the changes in [`patches`](patches). The only one now is a fix by Luke Yasuda, which is [waiting on Proxmox's mailing list](https://lore.proxmox.com/pve-devel/20261021125228.210884-1-jing@jing.rocks/) and makes PDM compile on arm64. Everything else is installed from Debian's and Proxmox's own package repositories.
+PDM is built from [Proxmox's source](https://git.proxmox.com/?p=proxmox-datacenter-manager.git), at the commits in [`upstream.env`](upstream.env), with the changes in [`patches`](patches):
+
+- a fix by Luke Yasuda, which is [waiting on Proxmox's mailing list](https://lore.proxmox.com/pve-devel/20261021125228.210884-1-jing@jing.rocks/) and makes PDM compile on arm64;
+- our own change: the "No valid subscriptions" reminder after each login gets a "Don't remind me again in this browser" checkbox. The dashboard still shows every host's subscription status. Proxmox funds PDM through subscriptions; if PDM is useful to you, consider one.
+
+ Everything else is installed from Debian's and Proxmox's own package repositories.
 
 ## Staying up to date
 
